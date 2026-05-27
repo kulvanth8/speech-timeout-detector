@@ -1,0 +1,718 @@
+# speech-timeout-detector
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>STT Pipeline: Timeout Detector</title>
+    <style>
+        :root {
+            --bg-color: #121214;
+            --card-bg: #1a1a1e;
+            --border-color: #2c2c35;
+            --text-main: #ffffff;
+            --text-muted: #a0a0ab;
+            --accent-blue: #3b82f6;
+            --accent-orange: #f59e0b;
+            --accent-red: #ef4444;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 550px;
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 24px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+        }
+
+        h1 {
+            font-size: 1.25rem;
+            margin-bottom: 4px;
+            font-weight: 600;
+        }
+
+        .subtitle {
+            color: var(--text-muted);
+            font-size: 0.875rem;
+            margin-bottom: 24px;
+        }
+
+        .status-display {
+            background: rgba(0, 0, 0, 0.2);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 16px;
+            margin-bottom: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .status-label {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--text-muted);
+            margin-bottom: 4px;
+        }
+
+        .status-value {
+            font-size: 1.1rem;
+            font-weight: 700;
+        }
+
+        .state-IDLE { color: var(--text-muted); }
+        .state-SPEAKING { color: var(--accent-blue); }
+        .state-THINKING { color: var(--accent-orange); }
+        .state-ABANDONED { color: var(--accent-red); }
+
+        .timer-value {
+            font-family: monospace;
+            font-size: 1.5rem;
+            font-weight: bold;
+        }
+
+        /* Sensitivity Control Adjustments */
+        .config-panel {
+            background: rgba(0, 0, 0, 0.1);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 12px 16px;
+            margin-bottom: 15px;
+        }
+        .slider-group {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.85rem;
+            margin-bottom: 8px;
+        }
+        input[type="range"] {
+            width: 60%;
+            accent-color: var(--accent-blue);
+            cursor: pointer;
+        }
+
+        /* Level Indicator Grid */
+        .audio-monitor {
+            height: 12px;
+            background: #09090b;
+            border-radius: 4px;
+            border: 1px solid var(--border-color);
+            overflow: hidden;
+            margin-bottom: 20px;
+            position: relative;
+        }
+        #audio-bar {
+            height: 100%;
+            width: 0%;
+            background: var(--accent-blue);
+            transition: width 0.05s ease;
+        }
+
+        .log-box {
+            background: #09090b;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            height: 150px;
+            padding: 12px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 0.8rem;
+            margin-bottom: 20px;
+            line-height: 1.5;
+        }
+
+        .log-line { margin-bottom: 6px; }
+        .log-line.sys { color: var(--text-muted); }
+        .log-line.warn { color: var(--accent-orange); }
+        .log-line.alert { color: var(--accent-red); }
+
+        .btn-group {
+            display: flex;
+            gap: 12px;
+        }
+
+        button {
+            flex: 1;
+            padding: 12px;
+            border-radius: 6px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            cursor: pointer;
+            border: none;
+            transition: opacity 0.2s;
+        }
+
+        button:hover { opacity: 0.9; }
+        .btn-start { background-color: var(--accent-blue); color: white; }
+        .btn-stop { background-color: #27272a; color: var(--text-main); border: 1px solid var(--border-color); }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>Speech Timeout Detector</h1>
+        <div class="subtitle">Module 4 — STT Pipeline Validation Platform</div>
+
+        <div class="status-display">
+            <div>
+                <div class="status-label">Pipeline State</div>
+                <div id="state-txt" class="status-value state-IDLE">IDLE</div>
+            </div>
+            <div style="text-align: right;">
+                <div class="status-label">Silence Duration</div>
+                <div id="timer-txt" class="timer-value">0.0s</div>
+            </div>
+        </div>
+
+        <div class="config-panel">
+            <div class="slider-group">
+                <label id="gate-label">Mic Noise Filter: 35</label>
+                <input type="range" id="gate-slider" min="5" max="120" step="5" value="35">
+            </div>
+            <div class="status-label" style="margin-top: 8px;">Live Mic Volume Input Level:</div>
+            <div class="audio-monitor">
+                <div id="audio-bar"></div>
+            </div>
+        </div>
+
+        <div id="log-container" class="log-box">
+            <div class="log-line sys">[SYS] Pipeline ready. Adjust the Noise Filter slider if background sounds interrupt the clock.</div>
+        </div>
+
+        <div class="btn-group">
+            <button id="start-btn" class="btn-start">Start Pipeline</button>
+            <button id="stop-btn" class="btn-stop">Reset Context</button>
+        </div>
+    </div>
+
+    <script>
+        const TIMEOUTS = {
+            NOTIFICATION: 10000, // 10 seconds -> Visual alert
+            ABANDONMENT: 20000   // 20 seconds -> Automatic abandonment drop
+        };
+
+        let micGateThreshold = 35; // Settable threshold value to clear room ambient noise
+
+        const STATES = {
+            IDLE: 'IDLE',
+            SPEAKING: 'PROCESSING SPEECH',
+            THINKING: 'THINKING PAUSE',
+            ABANDONED: 'ABANDONED'
+        };
+
+        let currentPipelineStatus = STATES.IDLE;
+        let audioCtx = null, audioAnalyser = null, micSource = null, streamObj = null;
+        let isLoopActive = false, lastAudioInputTime = null;
+
+        // DOM Setup
+        const startBtn = document.getElementById('start-btn');
+        const stopBtn = document.getElementById('stop-btn');
+        const logContainer = document.getElementById('log-container');
+        const stateTxt = document.getElementById('state-txt');
+        const timerTxt = document.getElementById('timer-txt');
+        const gateSlider = document.getElementById('gate-slider');
+        const gateLabel = document.getElementById('gate-label');
+        const audioBar = document.getElementById('audio-bar');
+
+        // Dynamic threshold tracking
+        gateSlider.addEventListener('input', (e) => {
+            micGateThreshold = parseInt(e.target.value);
+            gateLabel.innerText = `Mic Noise Filter: ${micGateThreshold}`;
+        });
+
+        function appendLog(text, category = 'sys') {
+            const row = document.createElement('div');
+            row.className = `log-line ${category}`;
+            row.innerText = `[${new Date().toLocaleTimeString()}] ${text}`;
+            logContainer.appendChild(row);
+            logContainer.scrollTop = logContainer.scrollHeight;
+        }
+
+        function transitionState(targetState) {
+            if (currentPipelineStatus === targetState) return;
+            stateTxt.className = "status-value";
+            
+            if (targetState === STATES.IDLE) stateTxt.classList.add('state-IDLE');
+            if (targetState === STATES.SPEAKING) stateTxt.classList.add('state-SPEAKING');
+            if (targetState === STATES.THINKING) stateTxt.classList.add('state-THINKING');
+            if (targetState === STATES.ABANDONED) stateTxt.classList.add('state-ABANDONED');
+
+            currentPipelineStatus = targetState;
+            stateTxt.innerText = targetState;
+            appendLog(`Pipeline status moved to: ${targetState}`);
+        }
+
+        function triggerSpeechSynthesis(phrase) {
+            const vocalUtterance = new SpeechSynthesisUtterance(phrase);
+            vocalUtterance.rate = 0.9;
+            vocalUtterance.pitch = 0.6;
+            window.speechSynthesis.speak(vocalUtterance);
+        }
+
+        startBtn.addEventListener('click', async () => {
+            if (isLoopActive) return;
+            try {
+                streamObj = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                audioAnalyser = audioCtx.createAnalyser();
+                micSource = audioCtx.createMediaStreamSource(streamObj);
+                
+                audioAnalyser.fftSize = 256;
+                micSource.connect(audioAnalyser);
+                
+                isLoopActive = true;
+                lastAudioInputTime = Date.now();
+                transitionState(STATES.SPEAKING);
+                
+                executePipelineAnalysis();
+            } catch (err) {
+                appendLog("Error: Failed to bind microphone resource.", "alert");
+            }
+        });
+
+        function disconnectPipeline() {
+            if (!isLoopActive) return;
+            if (streamObj) streamObj.getTracks().forEach(track => track.stop());
+            if (audioCtx) audioCtx.close();
+            isLoopActive = false;
+            timerTxt.innerText = "0.0s";
+            audioBar.style.width = "0%";
+        }
+
+        stopBtn.addEventListener('click', () => {
+            disconnectPipeline();
+            transitionState(STATES.IDLE);
+            appendLog("Pipeline manually reset by operator.");
+        });
+
+        function executePipelineAnalysis() {
+            if (!isLoopActive) return;
+
+            const totalBins = audioAnalyser.frequencyBinCount;
+            const frequencyData = new Uint8Array(totalBins);
+            audioAnalyser.getByteFrequencyData(frequencyData);
+
+            let volumeAccumulator = 0;
+            for (let i = 0; i < totalBins; i++) {
+                volumeAccumulator += frequencyData[i];
+            }
+            const processedVolume = volumeAccumulator / totalBins;
+            
+            // Visual Level Bar Updates
+            const percentageWidth = Math.min((processedVolume / 150) * 100, 100);
+            audioBar.style.width = `${percentageWidth}%`;
+
+            // Dynamic Level Color Indicator
+            if (processedVolume > micGateThreshold) {
+                audioBar.style.backgroundColor = 'var(--accent-blue)';
+            } else {
+                audioBar.style.backgroundColor = '#4b5563'; // Gray when under the gate
+            }
+
+            const timestampNow = Date.now();
+
+            if (processedVolume > micGateThreshold) {
+                // Real intentional speech detected
+                lastAudioInputTime = timestampNow;
+                timerTxt.innerText = "0.0s";
+                transitionState(STATES.SPEAKING);
+            } else {
+                // Process Silence Track Frame
+                const calculatedSilence = timestampNow - lastAudioInputTime;
+                timerTxt.innerText = `${(calculatedSilence / 1000).toFixed(1)}s`;
+
+                if (calculatedSilence >= TIMEOUTS.ABANDONMENT) {
+                    transitionState(STATES.ABANDONED);
+                    appendLog("[ALERT] Silence threshold hit 20s. Terminating connection.", "alert");
+                    triggerSpeechSynthesis("Maximum silence timeline reached. Session abandoned.");
+                    disconnectPipeline(); 
+                    return; 
+                } 
+                else if (calculatedSilence >= TIMEOUTS.NOTIFICATION) {
+                    if (currentPipelineStatus === STATES.SPEAKING) {
+                        transitionState(STATES.THINKING);
+                        appendLog("[WARN] User has paused for over 10s. Text notification recorded.", "warn");
+                        // REMOVED audio/speech synthesis here so it remains quiet.
+                    }
+                }
+            }
+
+            requestAnimationFrame(executePipelineAnalysis);
+        }
+    </script>
+</body>
+</html><!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>STT Pipeline: Timeout Detector</title>
+    <style>
+        :root {
+            --bg-color: #121214;
+            --card-bg: #1a1a1e;
+            --border-color: #2c2c35;
+            --text-main: #ffffff;
+            --text-muted: #a0a0ab;
+            --accent-blue: #3b82f6;
+            --accent-orange: #f59e0b;
+            --accent-red: #ef4444;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 550px;
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 24px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+        }
+
+        h1 {
+            font-size: 1.25rem;
+            margin-bottom: 4px;
+            font-weight: 600;
+        }
+
+        .subtitle {
+            color: var(--text-muted);
+            font-size: 0.875rem;
+            margin-bottom: 24px;
+        }
+
+        .status-display {
+            background: rgba(0, 0, 0, 0.2);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 16px;
+            margin-bottom: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .status-label {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--text-muted);
+            margin-bottom: 4px;
+        }
+
+        .status-value {
+            font-size: 1.1rem;
+            font-weight: 700;
+        }
+
+        .state-IDLE { color: var(--text-muted); }
+        .state-SPEAKING { color: var(--accent-blue); }
+        .state-THINKING { color: var(--accent-orange); }
+        .state-ABANDONED { color: var(--accent-red); }
+
+        .timer-value {
+            font-family: monospace;
+            font-size: 1.5rem;
+            font-weight: bold;
+        }
+
+        /* Sensitivity Control Adjustments */
+        .config-panel {
+            background: rgba(0, 0, 0, 0.1);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 12px 16px;
+            margin-bottom: 15px;
+        }
+        .slider-group {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.85rem;
+            margin-bottom: 8px;
+        }
+        input[type="range"] {
+            width: 60%;
+            accent-color: var(--accent-blue);
+            cursor: pointer;
+        }
+
+        /* Level Indicator Grid */
+        .audio-monitor {
+            height: 12px;
+            background: #09090b;
+            border-radius: 4px;
+            border: 1px solid var(--border-color);
+            overflow: hidden;
+            margin-bottom: 20px;
+            position: relative;
+        }
+        #audio-bar {
+            height: 100%;
+            width: 0%;
+            background: var(--accent-blue);
+            transition: width 0.05s ease;
+        }
+
+        .log-box {
+            background: #09090b;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            height: 150px;
+            padding: 12px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 0.8rem;
+            margin-bottom: 20px;
+            line-height: 1.5;
+        }
+
+        .log-line { margin-bottom: 6px; }
+        .log-line.sys { color: var(--text-muted); }
+        .log-line.warn { color: var(--accent-orange); }
+        .log-line.alert { color: var(--accent-red); }
+
+        .btn-group {
+            display: flex;
+            gap: 12px;
+        }
+
+        button {
+            flex: 1;
+            padding: 12px;
+            border-radius: 6px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            cursor: pointer;
+            border: none;
+            transition: opacity 0.2s;
+        }
+
+        button:hover { opacity: 0.9; }
+        .btn-start { background-color: var(--accent-blue); color: white; }
+        .btn-stop { background-color: #27272a; color: var(--text-main); border: 1px solid var(--border-color); }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>Speech Timeout Detector</h1>
+        <div class="subtitle">Module 4 — STT Pipeline Validation Platform</div>
+
+        <div class="status-display">
+            <div>
+                <div class="status-label">Pipeline State</div>
+                <div id="state-txt" class="status-value state-IDLE">IDLE</div>
+            </div>
+            <div style="text-align: right;">
+                <div class="status-label">Silence Duration</div>
+                <div id="timer-txt" class="timer-value">0.0s</div>
+            </div>
+        </div>
+
+        <div class="config-panel">
+            <div class="slider-group">
+                <label id="gate-label">Mic Noise Filter: 35</label>
+                <input type="range" id="gate-slider" min="5" max="120" step="5" value="35">
+            </div>
+            <div class="status-label" style="margin-top: 8px;">Live Mic Volume Input Level:</div>
+            <div class="audio-monitor">
+                <div id="audio-bar"></div>
+            </div>
+        </div>
+
+        <div id="log-container" class="log-box">
+            <div class="log-line sys">[SYS] Pipeline ready. Adjust the Noise Filter slider if background sounds interrupt the clock.</div>
+        </div>
+
+        <div class="btn-group">
+            <button id="start-btn" class="btn-start">Start Pipeline</button>
+            <button id="stop-btn" class="btn-stop">Reset Context</button>
+        </div>
+    </div>
+
+    <script>
+        const TIMEOUTS = {
+            NOTIFICATION: 10000, // 10 seconds -> Visual alert
+            ABANDONMENT: 20000   // 20 seconds -> Automatic abandonment drop
+        };
+
+        let micGateThreshold = 35; // Settable threshold value to clear room ambient noise
+
+        const STATES = {
+            IDLE: 'IDLE',
+            SPEAKING: 'PROCESSING SPEECH',
+            THINKING: 'THINKING PAUSE',
+            ABANDONED: 'ABANDONED'
+        };
+
+        let currentPipelineStatus = STATES.IDLE;
+        let audioCtx = null, audioAnalyser = null, micSource = null, streamObj = null;
+        let isLoopActive = false, lastAudioInputTime = null;
+
+        // DOM Setup
+        const startBtn = document.getElementById('start-btn');
+        const stopBtn = document.getElementById('stop-btn');
+        const logContainer = document.getElementById('log-container');
+        const stateTxt = document.getElementById('state-txt');
+        const timerTxt = document.getElementById('timer-txt');
+        const gateSlider = document.getElementById('gate-slider');
+        const gateLabel = document.getElementById('gate-label');
+        const audioBar = document.getElementById('audio-bar');
+
+        // Dynamic threshold tracking
+        gateSlider.addEventListener('input', (e) => {
+            micGateThreshold = parseInt(e.target.value);
+            gateLabel.innerText = `Mic Noise Filter: ${micGateThreshold}`;
+        });
+
+        function appendLog(text, category = 'sys') {
+            const row = document.createElement('div');
+            row.className = `log-line ${category}`;
+            row.innerText = `[${new Date().toLocaleTimeString()}] ${text}`;
+            logContainer.appendChild(row);
+            logContainer.scrollTop = logContainer.scrollHeight;
+        }
+
+        function transitionState(targetState) {
+            if (currentPipelineStatus === targetState) return;
+            stateTxt.className = "status-value";
+            
+            if (targetState === STATES.IDLE) stateTxt.classList.add('state-IDLE');
+            if (targetState === STATES.SPEAKING) stateTxt.classList.add('state-SPEAKING');
+            if (targetState === STATES.THINKING) stateTxt.classList.add('state-THINKING');
+            if (targetState === STATES.ABANDONED) stateTxt.classList.add('state-ABANDONED');
+
+            currentPipelineStatus = targetState;
+            stateTxt.innerText = targetState;
+            appendLog(`Pipeline status moved to: ${targetState}`);
+        }
+
+        function triggerSpeechSynthesis(phrase) {
+            const vocalUtterance = new SpeechSynthesisUtterance(phrase);
+            vocalUtterance.rate = 0.9;
+            vocalUtterance.pitch = 0.6;
+            window.speechSynthesis.speak(vocalUtterance);
+        }
+
+        startBtn.addEventListener('click', async () => {
+            if (isLoopActive) return;
+            try {
+                streamObj = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                audioAnalyser = audioCtx.createAnalyser();
+                micSource = audioCtx.createMediaStreamSource(streamObj);
+                
+                audioAnalyser.fftSize = 256;
+                micSource.connect(audioAnalyser);
+                
+                isLoopActive = true;
+                lastAudioInputTime = Date.now();
+                transitionState(STATES.SPEAKING);
+                
+                executePipelineAnalysis();
+            } catch (err) {
+                appendLog("Error: Failed to bind microphone resource.", "alert");
+            }
+        });
+
+        function disconnectPipeline() {
+            if (!isLoopActive) return;
+            if (streamObj) streamObj.getTracks().forEach(track => track.stop());
+            if (audioCtx) audioCtx.close();
+            isLoopActive = false;
+            timerTxt.innerText = "0.0s";
+            audioBar.style.width = "0%";
+        }
+
+        stopBtn.addEventListener('click', () => {
+            disconnectPipeline();
+            transitionState(STATES.IDLE);
+            appendLog("Pipeline manually reset by operator.");
+        });
+
+        function executePipelineAnalysis() {
+            if (!isLoopActive) return;
+
+            const totalBins = audioAnalyser.frequencyBinCount;
+            const frequencyData = new Uint8Array(totalBins);
+            audioAnalyser.getByteFrequencyData(frequencyData);
+
+            let volumeAccumulator = 0;
+            for (let i = 0; i < totalBins; i++) {
+                volumeAccumulator += frequencyData[i];
+            }
+            const processedVolume = volumeAccumulator / totalBins;
+            
+            // Visual Level Bar Updates
+            const percentageWidth = Math.min((processedVolume / 150) * 100, 100);
+            audioBar.style.width = `${percentageWidth}%`;
+
+            // Dynamic Level Color Indicator
+            if (processedVolume > micGateThreshold) {
+                audioBar.style.backgroundColor = 'var(--accent-blue)';
+            } else {
+                audioBar.style.backgroundColor = '#4b5563'; // Gray when under the gate
+            }
+
+            const timestampNow = Date.now();
+
+            if (processedVolume > micGateThreshold) {
+                // Real intentional speech detected
+                lastAudioInputTime = timestampNow;
+                timerTxt.innerText = "0.0s";
+                transitionState(STATES.SPEAKING);
+            } else {
+                // Process Silence Track Frame
+                const calculatedSilence = timestampNow - lastAudioInputTime;
+                timerTxt.innerText = `${(calculatedSilence / 1000).toFixed(1)}s`;
+
+                if (calculatedSilence >= TIMEOUTS.ABANDONMENT) {
+                    transitionState(STATES.ABANDONED);
+                    appendLog("[ALERT] Silence threshold hit 20s. Terminating connection.", "alert");
+                    triggerSpeechSynthesis("Maximum silence timeline reached. Session abandoned.");
+                    disconnectPipeline(); 
+                    return; 
+                } 
+                else if (calculatedSilence >= TIMEOUTS.NOTIFICATION) {
+                    if (currentPipelineStatus === STATES.SPEAKING) {
+                        transitionState(STATES.THINKING);
+                        appendLog("[WARN] User has paused for over 10s. Text notification recorded.", "warn");
+                        // REMOVED audio/speech synthesis here so it remains quiet.
+                    }
+                }
+            }
+
+            requestAnimationFrame(executePipelineAnalysis);
+        }
+    </script>
+</body>
+</html>

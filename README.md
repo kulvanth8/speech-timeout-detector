@@ -1,1 +1,0 @@
-# speech-timeout-detector
